@@ -21,6 +21,8 @@ RUN set -eux; \
   ls -la /usr/src/kernels/; \
   cd /etc/yum.repos.d; \
   wget https://negativo17.org/repos/fedora-nvidia-580.repo; \
+  wget -O tailscale.repo https://pkgs.tailscale.com/stable/fedora/tailscale.repo; \
+  dnf config-manager setopt tailscale-stable.priority=90 tailscale-stable.enabled=1; \
   dnf config-manager setopt fedora-nvidia-580.priority=90; \
   # packages
   dnf install --disablerepo="fedora-multimedia" -y --setopt=tsflags=noscripts \
@@ -49,6 +51,8 @@ RUN set -eux; \
   pass \
   cups-pdf \
   ; \
+  dnf upgrade --refresh tailscale -y ; \
+  dnf clean all; \
   echo; \
   mkdir -p /var/lib/akmods; \
   chown akmods:akmods /var/lib/akmods; \
