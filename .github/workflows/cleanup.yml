@@ -15,7 +15,7 @@ jobs:
 
     steps:
       - name: Delete old untagged images
-        uses: actions/delete-package-versions@v5
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
         with:
           package-name: bluefin-nvidia-580
           package-type: container
@@ -23,7 +23,7 @@ jobs:
           delete-only-untagged-versions: true
 
       - name: Delete old tagged images (keep recent)
-        uses: actions/delete-package-versions@v5
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
         with:
           package-name: bluefin-nvidia-580
           package-type: container
