@@ -63,8 +63,16 @@ RUN set -eux; \
   su -s /bin/bash akmods -c "cd /var/lib/akmods && HOME=/var/lib/akmods akmodsbuild --target ${ARCH} --kernels ${KVER} ${SRPM}"; \
   done; \
   dnf install -y /var/lib/akmods/kmod-nvidia-${KVER}-*.rpm; \
+  # OpenZFS official repository (Fedora 45 uses zfs-dkms; no prebuilt kmod-zfs RPMs in repo)
+  rpm -e --nodeps zfs-fuse 2>/dev/null || true; \
+  dnf install -y "https://zfsonlinux.org/fedora/zfs-release-3-2$(rpm --eval '%{dist}').noarch.rpm"; \
+  dnf install -y zfs zfs-dkms; \
+  ZFS_VER=$(rpm -q --queryformat '%{VERSION}' zfs-dkms); \
+  echo "Building ZFS DKMS modules ${ZFS_VER} for kernel ${KVER}..."; \
+  dkms install -m zfs -v "${ZFS_VER}" -k "${KVER}" --force; \
   ls -la /usr/lib/modules/${KVER}/extra/ || echo "Checking module location..."; \
-  dnf remove -y kernel-devel; \
+  dnf remove -y akmod-nvidia; \
+  rpm -e --nodeps kernel-devel-${KVER} kernel-devel-matched-${KVER} 2>/dev/null || true; \
   dnf clean all ; \
   cp -a /usr/share/rpm /usr/share/rpm-tmp && \
   rm -rf /usr/share/rpm && \
