@@ -5,7 +5,7 @@
 ARG BASE_IMAGE=ghcr.io/ublue-os/bluefin
 
 #FROM ${BASE_IMAGE}:stable
-FROM ${BASE_IMAGE}:latest
+FROM ${BASE_IMAGE}:latest@sha256:62514ad6a92f13410d4255b05695dfcb012657b43c6277342bc66034b82686b9
 
 RUN set -eux; \
   KVER=$(rpm -qa kernel --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}'); \
