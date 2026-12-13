@@ -22,8 +22,20 @@ concurrency:
 
 jobs:
   build_push:
-    name: Build and push image
+    name: Build and push (${{ matrix.name }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: bluefin-nvidia-580
+            base_image: ghcr.io/ublue-os/bluefin
+            variant_name: "Bluefin Classic Nvidia 580"
+            variant_id: bluefin-nvidia-580
+          - name: bluefin-dx-nvidia-580
+            base_image: ghcr.io/ublue-os/bluefin-dx
+            variant_name: "Bluefin Classic DX Nvidia 580"
+            variant_id: bluefin-dx-nvidia-580
 
     permissions:
       contents: read
@@ -49,7 +61,7 @@ jobs:
       - name: Image Name
         id: image-name
         run: |
-          IMAGE_NAME=$(just image_name)
+          IMAGE_NAME="${{ matrix.name }}"
 
           echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
 
@@ -71,8 +83,11 @@ jobs:
         id: build-image
         run: |
           sudo -E $(command -v just) build \
-            ${IMAGE_NAME} \
-            ${DEFAULT_TAG}
+            "${IMAGE_NAME}" \
+            "${DEFAULT_TAG}" \
+            "${{ matrix.base_image }}" \
+            "${{ matrix.variant_name }}" \
+            "${{ matrix.variant_id }}"
 
       # This is optional, this provides smaller delta updates
       - name: Rechunk with rpm-ostree

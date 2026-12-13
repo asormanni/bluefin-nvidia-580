@@ -93,12 +93,15 @@ sudoif command *args:
 #
 
 # Build the image using the specified parameters
-build $target_image=image_name $tag=default_tag:
+build $target_image=image_name $tag=default_tag $base_image="ghcr.io/ublue-os/bluefin" $variant_name="Bluefin Classic Nvidia 580" $variant_id="bluefin-nvidia-580":
     #!/usr/bin/env bash
 
     set -euox pipefail
 
     BUILD_ARGS=()
+    BUILD_ARGS+=("--build-arg" "BASE_IMAGE=${base_image}")
+    BUILD_ARGS+=("--build-arg" "VARIANT_NAME=${variant_name}")
+    BUILD_ARGS+=("--build-arg" "VARIANT_ID=${variant_id}")
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short HEAD)

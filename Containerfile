@@ -5,7 +5,7 @@
 ARG BASE_IMAGE=ghcr.io/ublue-os/bluefin
 
 #FROM ${BASE_IMAGE}:stable
-FROM ${BASE_IMAGE}:latest@sha256:62514ad6a92f13410d4255b05695dfcb012657b43c6277342bc66034b82686b9
+FROM ${BASE_IMAGE}:latest
 
 RUN set -eux; \
   KVER=$(rpm -qa kernel --queryformat '%{VERSION}-%{RELEASE}.%{ARCH}'); \
@@ -84,14 +84,29 @@ RUN set -eux; \
   # Rimosso il flag --now perché systemd non gira durante la build del container
   systemctl enable virtqemud.socket ;
 
+# Install Incus Web UI (only on variants where incusd is present, e.g. bluefin-dx)
+RUN set -eux; \
+  if [ -x /usr/libexec/incus/incusd ]; then \
+    INCUS_UI_BASE="https://pkgs.zabbly.com/incus/stable/pool/main/i/incus"; \
+    INCUS_UI_DEB=$(curl -fsSL "${INCUS_UI_BASE}/" | grep -oE 'incus-ui-canonical[^"<>]+_amd64\.deb' | sort -V | tail -n 1); \
+    mkdir -p /tmp/incus-ui /usr/share/incus-ui /usr/lib/systemd/system/incus.service.d; \
+    curl -fsSL "${INCUS_UI_BASE}/${INCUS_UI_DEB}" -o /tmp/incus-ui/incus-ui.deb; \
+    (cd /tmp/incus-ui && ar x incus-ui.deb && tar -xf data.tar.* --strip-components=4 -C /usr/share/incus-ui ./opt/incus/ui); \
+    printf '[Service]\nEnvironment=INCUS_UI=/usr/share/incus-ui\n' > /usr/lib/systemd/system/incus.service.d/10-ui.conf; \
+    rm -rf /tmp/incus-ui; \
+  fi
+
+ARG VARIANT_NAME="Bluefin Classic Nvidia 580"
+ARG VARIANT_ID="bluefin-nvidia-580"
+
 # Customize os-release for bootloader branding 
 RUN set -eux; \
   NVIDIA_DIGEST=580-LTS; \
   CURRENT_VERSION=$(grep '^VERSION=' /usr/lib/os-release | cut -d'"' -f2); \
   NVIDIA_SHORT=$(echo "${NVIDIA_DIGEST}" | cut -c1-3); \
   NEW_VERSION="${CURRENT_VERSION} + Nvidia ${NVIDIA_SHORT}"; \
-  sed -i "s/^NAME=.*/NAME=\"Bluefin Classic Nvidia 580\"/" /usr/lib/os-release; \
+  sed -i "s/^NAME=.*/NAME=\"${VARIANT_NAME}\"/" /usr/lib/os-release; \
   sed -i "s/^VERSION=.*/VERSION=\"${NEW_VERSION}\"/" /usr/lib/os-release; \
-  sed -i "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Bluefin Classic Nvidia 580 (${NEW_VERSION})\"/" /usr/lib/os-release; \
-  sed -i "s/^VARIANT_ID=.*/VARIANT_ID=bluefin-nvidia-580/" /usr/lib/os-release; \
+  sed -i "s/^PRETTY_NAME=.*/PRETTY_NAME=\"${VARIANT_NAME} (${NEW_VERSION})\"/" /usr/lib/os-release; \
+  sed -i "s/^VARIANT_ID=.*/VARIANT_ID=${VARIANT_ID}/" /usr/lib/os-release; \
   sed -i "s|^HOME_URL=.*|HOME_URL=\"https://github.com/asormanni/bluefin-nvidia-580\"|" /usr/lib/os-release
