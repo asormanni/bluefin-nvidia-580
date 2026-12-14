@@ -52,6 +52,45 @@ Reboot after the command completes to boot into the new image.
 
 ---
 
+## Post-Installation
+
+### OpenZFS
+
+Verify that the ZFS kernel module is loaded:
+
+```bash
+sudo modprobe zfs
+zpool status
+```
+
+To load the `zfs` module automatically at boot:
+
+```bash
+echo "zfs" | sudo tee /etc/modules-load.d/zfs.conf
+```
+
+### Incus & Web UI (DX variant)
+
+On `bluefin-dx-nvidia-580`, `incus` and the `incus-ui-canonical` Web UI (`/usr/share/incus-ui`) are pre-installed, while `incus.service` is disabled by default.
+
+1. Enable and start `incus.service`, then run initial setup:
+   ```bash
+   sudo systemctl enable --now incus.service
+   sudo incus admin init
+   ```
+2. Allow DHCP/DNS traffic on the `incusbr0` bridge through `firewalld`:
+   ```bash
+   sudo firewall-cmd --permanent --zone=trusted --add-interface=incusbr0
+   sudo firewall-cmd --reload
+   ```
+3. Expose the Web UI on port `8443`:
+   ```bash
+   incus config set core.https_address :8443
+   ```
+   Open `https://localhost:8443` in your browser and follow the wizard to generate and import the client TLS certificate (`.pfx`).
+
+---
+
 ## Repository Structure
 
 - [`Containerfile`](./Containerfile) — Defines the image customization: installs matching `kernel-devel`, Nvidia 580 LTS packages, builds `nvidia-kmod` via `akmodsbuild` and OpenZFS modules via `dkms`, installs Incus Web UI on DX variants, cleans up build-time dependencies, and brands `/usr/lib/os-release`.
