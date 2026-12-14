@@ -31,23 +31,7 @@ RUN set -eux; \
   ; \
   chmod 1777 /tmp /var/tmp ; \
   dnf install --disablerepo="fedora-multimedia" -y \
-  qemu \
-  qemu-kvm \
-  qemu-user-static \
-  qemu-user-binfmt \
-  qemu-block-* \
-  qemu-audio-* \
-  qemu-ui-* \
-  edk2-ovmf \
-  edk2-aarch64 \
-  edk2-riscv64 \
-  swtpm \
-  swtpm-tools \
-  guestfs-tools \
-  libvirt \
-  virt-manager \
   git-delta \
-  waydroid waydroid-selinux \
   pass \
   cups-pdf \
   ; \
@@ -77,12 +61,7 @@ RUN set -eux; \
   cp -a /usr/share/rpm /usr/share/rpm-tmp && \
   rm -rf /usr/share/rpm && \
   mv /usr/share/rpm-tmp /usr/share/rpm && \
-  rpmdb --rebuilddb ; \
-  # Creazione esplicita dell'utente qemu (fallback se gli script RPM falliscono)
-  getent group qemu || groupadd --system qemu ; \
-  getent passwd qemu || useradd --system --gid qemu --groups kvm --no-create-home --home-dir / --shell /sbin/nologin --comment "QEMU virtual machine user" qemu ; \
-  # Rimosso il flag --now perché systemd non gira durante la build del container
-  systemctl enable virtqemud.socket ;
+  rpmdb --rebuilddb
 
 # Install Incus Web UI (only on variants where incusd is present, e.g. bluefin-dx)
 RUN set -eux; \

@@ -1,6 +1,6 @@
 # Bluefin Classic Nvidia 580
 
-A custom [bootc](https://github.com/bootc-dev/bootc) / Universal Blue OCI image family built on top of **Bluefin Classic** (`ghcr.io/ublue-os/bluefin:latest` and `ghcr.io/ublue-os/bluefin-dx:latest`), tailored for hardware requiring the **Nvidia 580 LTS** driver branch, with **OpenZFS**, **Waydroid**, and a full **QEMU/KVM** virtualization stack pre-installed.
+A custom [bootc](https://github.com/bootc-dev/bootc) / Universal Blue OCI image family built on top of **Bluefin Classic** (`ghcr.io/ublue-os/bluefin:latest` and `ghcr.io/ublue-os/bluefin-dx:latest`), tailored for hardware requiring the **Nvidia 580 LTS** driver branch, with **OpenZFS** pre-installed (and **Incus Web UI** on the DX variant).
 
 > Started from the Universal Blue [image-template](https://github.com/ublue-os/image-template) and heavily inspired by [serandel/bluefin-dx-slimbook](https://github.com/serandel/bluefin-dx-slimbook).
 
@@ -10,18 +10,17 @@ A custom [bootc](https://github.com/bootc-dev/bootc) / Universal Blue OCI image 
 
 | Image | Base Image | Description |
 | --- | --- | --- |
-| `ghcr.io/asormanni/bluefin-nvidia-580:latest` | `ghcr.io/ublue-os/bluefin:latest` | Standard Bluefin Classic with Nvidia 580 LTS, OpenZFS, Waydroid, and QEMU/KVM |
-| `ghcr.io/asormanni/bluefin-dx-nvidia-580:latest` | `ghcr.io/ublue-os/bluefin-dx:latest` | Developer Experience (DX) Bluefin Classic with Nvidia 580 LTS, OpenZFS, Waydroid, and QEMU/KVM |
+| `ghcr.io/asormanni/bluefin-nvidia-580:latest` | `ghcr.io/ublue-os/bluefin:latest` | Standard Bluefin Classic with Nvidia 580 LTS and OpenZFS |
+| `ghcr.io/asormanni/bluefin-dx-nvidia-580:latest` | `ghcr.io/ublue-os/bluefin-dx:latest` | Developer Experience (DX) Bluefin Classic with Nvidia 580 LTS, OpenZFS, and Incus Web UI (keeps all upstream DX tools) |
 
 ---
 
 ## Features
 
-- **Base Images**: `ghcr.io/ublue-os/bluefin:latest` and `ghcr.io/ublue-os/bluefin-dx:latest` (Bluefin Classic).
+- **Base Images**: `ghcr.io/ublue-os/bluefin:latest` and `ghcr.io/ublue-os/bluefin-dx:latest` (Bluefin Classic), preserving each base image's native feature set.
 - **Nvidia 580 LTS**: Installed from the [negativo17](https://negativo17.org/repos/fedora-nvidia-580.repo) `fedora-nvidia-580` repository (`nvidia-driver`, `akmod-nvidia`, `nvidia-settings`, `nvidia-driver-libs.i686`, `nvidia-driver-cuda`, `libva-nvidia-driver`), with the `nvidia-kmod` module pre-built against the exact image kernel.
 - **OpenZFS**: Installed from the [official OpenZFS Fedora repository](https://zfsonlinux.org/) (`zfs`, `zfs-dkms`), with `zfs` and `spl` kernel modules pre-compiled via DKMS for the image kernel.
-- **Waydroid**: `waydroid` and `waydroid-selinux` for running Android containers.
-- **Virtualization (QEMU / KVM / libvirt)**: Full `qemu`, `qemu-kvm`, `qemu-user-static`, `qemu-user-binfmt`, `edk2-ovmf` / `edk2-aarch64` / `edk2-riscv64`, `swtpm`, `guestfs-tools`, `libvirt`, and `virt-manager`, with `virtqemud.socket` enabled.
+- **Incus Web UI (DX variant)**: Automatically installs `incus-ui-canonical` into `/usr/share/incus-ui` and configures `INCUS_UI` for `incus.service` when `incusd` is present (i.e. on `bluefin-dx`).
 - **Extra Utilities**: `git-delta`, `pass`, `cups-pdf`, and `tailscale` (updated from the official `tailscale-stable` repo).
 - **Signed Images**: Container images are signed with [Cosign](https://github.com/sigstore/cosign) (public key in [`cosign.pub`](./cosign.pub)).
 
@@ -55,7 +54,7 @@ Reboot after the command completes to boot into the new image.
 
 ## Repository Structure
 
-- [`Containerfile`](./Containerfile) — Defines the image customization: installs matching `kernel-devel`, Nvidia 580 LTS packages, virtualization & Waydroid packages, builds `nvidia-kmod` via `akmodsbuild` and OpenZFS modules via `dkms`, cleans up build-time dependencies, and brands `/usr/lib/os-release`.
+- [`Containerfile`](./Containerfile) — Defines the image customization: installs matching `kernel-devel`, Nvidia 580 LTS packages, builds `nvidia-kmod` via `akmodsbuild` and OpenZFS modules via `dkms`, installs Incus Web UI on DX variants, cleans up build-time dependencies, and brands `/usr/lib/os-release`.
 - [`image-template.env`](./image-template.env) — Image metadata and build parameters (`IMAGE_NAME`, `REPO_ORGANIZATION`, `DEFAULT_TAG`, `BIB_IMAGE`).
 - [`Justfile`](./Justfile) — Local build, rechunking, and VM/ISO image generation recipes (`just build`, `just rechunk`, `just build-qcow2`, etc.).
 - [`.github/workflows/build.yml`](./.github/workflows/build.yml) — Matrix build workflow that builds, signs, and pushes both `ghcr.io/asormanni/bluefin-nvidia-580:latest` and `ghcr.io/asormanni/bluefin-dx-nvidia-580:latest` on pushes to `main`, pull requests, manual dispatch, and weekly on Wednesdays at 00:00 UTC.
