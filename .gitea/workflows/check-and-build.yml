@@ -118,7 +118,7 @@ jobs:
         run: |
           set -euo pipefail
           DATE_TAG="latest.$(date -u +%Y%m%d)"
-          echo "date_tag=${DATE_TAG}" >> "$GITHUB_ENV"
+          echo "DATE_TAG=${DATE_TAG}" >> "$GITHUB_ENV"
           IMAGE_LOCAL="localhost/${{ matrix.name }}"
           IMAGE_REMOTE="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}"
           GIT_SHA="${GITHUB_SHA:0:7}"
