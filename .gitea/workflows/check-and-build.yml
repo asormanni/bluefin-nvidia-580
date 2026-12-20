@@ -1,0 +1,216 @@
+name: Check and build images (Gitea)
+
+on:
+  schedule:
+    - cron: "0 3 * * *"  # 03:00 UTC = 04:00 CET
+  # push:
+  #   branches:
+  #     - main
+  #   paths-ignore:
+  #     - '**/README.md'
+  workflow_dispatch:
+    inputs:
+      force_build:
+        description: "Force rebuild even if upstream dependencies did not change"
+        required: false
+        default: true
+        type: boolean
+
+env:
+  IMAGE_REGISTRY: "gitea.asormanni.org"
+  REGISTRY_OWNER: "andrea"
+  CONTAINER_HOST: "unix:///var/run/docker.sock"
+
+jobs:
+  build_and_push:
+    name: Build and push (${{ matrix.name }})
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: bluefin-nvidia-580
+            base_image: ghcr.io/ublue-os/bluefin
+            variant_name: "Bluefin Classic Nvidia 580"
+            variant_id: bluefin-nvidia-580
+          - name: bluefin-dx-nvidia-580
+            base_image: ghcr.io/ublue-os/bluefin-dx
+            variant_name: "Bluefin Classic DX Nvidia 580"
+            variant_id: bluefin-dx-nvidia-580
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Ensure podman, skopeo, jq, curl
+        run: |
+          set -euo pipefail
+          MISSING=()
+          for pkg in podman skopeo jq curl; do
+            command -v "$pkg" >/dev/null 2>&1 || MISSING+=("$pkg")
+          done
+          if [ "${#MISSING[@]}" -gt 0 ]; then
+            apt-get update
+            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${MISSING[@]}"
+          fi
+          podman --remote info --format '{{.Store.GraphDriverName}}'
+
+      - name: Check upstream changes
+        id: check
+        env:
+          FORCE_BUILD: ${{ inputs.force_build }}
+          EVENT_NAME: ${{ github.event_name }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          TARGET_REF="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}:latest"
+          BASE_DIGEST=$(skopeo inspect --format '{{.Digest}}' "docker://${{ matrix.base_image }}:latest" 2>/dev/null || echo "")
+          NVIDIA_VER=$(curl -fsSL "https://negativo17.org/repos/nvidia-580/fedora-45/x86_64/" 2>/dev/null \
+            | grep -oE 'nvidia-driver-580\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || echo "")
+          ZFS_VER=$(curl -fsSL "http://download.zfsonlinux.org/fedora/45/x86_64/" 2>/dev/null \
+            | grep -oE 'zfs-dkms-[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || echo "")
+
+          echo "base_digest=${BASE_DIGEST}" >> "$GITHUB_OUTPUT"
+          echo "nvidia_ver=${NVIDIA_VER}" >> "$GITHUB_OUTPUT"
+          echo "zfs_ver=${ZFS_VER}" >> "$GITHUB_OUTPUT"
+
+          PREV_BASE=""
+          PREV_NVIDIA=""
+          PREV_ZFS=""
+          AUTH_ARGS=()
+          if [ -n "${REGISTRY_TOKEN}" ]; then
+            AUTH_ARGS=(--creds "${REGISTRY_OWNER}:${REGISTRY_TOKEN}")
+          fi
+          if REMOTE_LABELS=$(skopeo inspect "${AUTH_ARGS[@]}" --format '{{json .Labels}}' "docker://${TARGET_REF}" 2>/dev/null); then
+            PREV_BASE=$(echo "${REMOTE_LABELS}" | jq -r '.["org.bluefin-nvidia-580.base-digest"] // ""')
+            PREV_NVIDIA=$(echo "${REMOTE_LABELS}" | jq -r '.["org.bluefin-nvidia-580.nvidia-ver"] // ""')
+            PREV_ZFS=$(echo "${REMOTE_LABELS}" | jq -r '.["org.bluefin-nvidia-580.zfs-ver"] // ""')
+          fi
+
+          SHOULD_BUILD="false"
+          if [ "${FORCE_BUILD}" = "true" ] || [ "${EVENT_NAME}" = "workflow_dispatch" ] && [ "${FORCE_BUILD}" != "false" ]; then
+            SHOULD_BUILD="true"
+            echo "Build reason: forced via workflow_dispatch"
+          elif [ -z "${PREV_BASE}" ]; then
+            SHOULD_BUILD="true"
+            echo "Build reason: no previous image or missing labels on ${TARGET_REF}"
+          elif [ -n "${BASE_DIGEST}" ] && [ "${BASE_DIGEST}" != "${PREV_BASE}" ]; then
+            SHOULD_BUILD="true"
+            echo "Build reason: BASE_IMAGE digest changed (${PREV_BASE} -> ${BASE_DIGEST})"
+          elif [ -n "${NVIDIA_VER}" ] && [ "${NVIDIA_VER}" != "${PREV_NVIDIA}" ]; then
+            SHOULD_BUILD="true"
+            echo "Build reason: NVIDIA_VERSION changed (${PREV_NVIDIA} -> ${NVIDIA_VER})"
+          elif [ -n "${ZFS_VER}" ] && [ "${ZFS_VER}" != "${PREV_ZFS}" ]; then
+            SHOULD_BUILD="true"
+            echo "Build reason: ZFS_VERSION changed (${PREV_ZFS} -> ${ZFS_VER})"
+          else
+            echo "No upstream changes detected. Skipping build."
+          fi
+
+          echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
+
+      - name: Build image on host Podman daemon
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          BASE_DIGEST: ${{ steps.check.outputs.base_digest }}
+          NVIDIA_VER: ${{ steps.check.outputs.nvidia_ver }}
+          ZFS_VER: ${{ steps.check.outputs.zfs_ver }}
+        run: |
+          set -euo pipefail
+          DATE_TAG="latest.$(date -u +%Y%m%d)"
+          echo "date_tag=${DATE_TAG}" >> "$GITHUB_ENV"
+          IMAGE_LOCAL="localhost/${{ matrix.name }}"
+          IMAGE_REMOTE="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}"
+          GIT_SHA="${GITHUB_SHA:0:7}"
+
+          podman --remote build \
+            --pull=newer \
+            --file Containerfile \
+            --build-arg "BASE_IMAGE=${{ matrix.base_image }}" \
+            --build-arg "VARIANT_NAME=${{ matrix.variant_name }}" \
+            --build-arg "VARIANT_ID=${{ matrix.variant_id }}" \
+            --label "org.opencontainers.image.source=https://${IMAGE_REGISTRY}/${REGISTRY_OWNER}/bluefin-nvidia-580" \
+            --label "org.opencontainers.image.revision=${GIT_SHA}" \
+            --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --label "org.opencontainers.image.title=${{ matrix.name }}" \
+            --label "org.opencontainers.image.vendor=${REGISTRY_OWNER}" \
+            --label "org.bluefin-nvidia-580.base-digest=${BASE_DIGEST}" \
+            --label "org.bluefin-nvidia-580.nvidia-ver=${NVIDIA_VER}" \
+            --label "org.bluefin-nvidia-580.zfs-ver=${ZFS_VER}" \
+            --tag "${IMAGE_LOCAL}:latest" \
+            --tag "${IMAGE_LOCAL}:${DATE_TAG}" \
+            --tag "${IMAGE_REMOTE}:latest" \
+            --tag "${IMAGE_REMOTE}:${DATE_TAG}" \
+            .
+
+      - name: Login and push to Gitea Container Registry
+        if: steps.check.outputs.should_build == 'true'
+        id: push
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGISTRY_TOKEN}" ]; then
+            echo "ERROR: secret REGISTRY_TOKEN is not set." >&2
+            exit 1
+          fi
+          IMAGE_REMOTE="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}"
+
+          echo "${REGISTRY_TOKEN}" | podman --remote login "${IMAGE_REGISTRY}" \
+            -u "${REGISTRY_OWNER}" --password-stdin
+
+          podman --remote push --digestfile=/tmp/digestfile "${IMAGE_REMOTE}:latest"
+          podman --remote push "${IMAGE_REMOTE}:${DATE_TAG}"
+
+          DIGEST=$(cat /tmp/digestfile)
+          echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Sign image with Cosign (optional)
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.SIGNING_SECRET }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COSIGN_PRIVATE_KEY}" ]; then
+            echo "SIGNING_SECRET not configured; skipping Cosign signing."
+            exit 0
+          fi
+          if ! command -v cosign >/dev/null 2>&1; then
+            COSIGN_VER="v2.6.6"
+            curl -fsSL "https://github.com/sigstore/cosign/releases/download/${COSIGN_VER}/cosign-linux-amd64" \
+              -o /usr/local/bin/cosign
+            chmod +x /usr/local/bin/cosign
+          fi
+          IMAGE_REMOTE="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}"
+          cosign login "${IMAGE_REGISTRY}" -u "${REGISTRY_OWNER}" -p "${REGISTRY_TOKEN}"
+          cosign sign -y --key env://COSIGN_PRIVATE_KEY "${IMAGE_REMOTE}@${DIGEST}"
+
+      - name: Cleanup Gitea container package versions older than 7 days
+        if: always() && steps.check.outputs.should_build == 'true'
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${REGISTRY_TOKEN}" ]; then
+            exit 0
+          fi
+          CUTOFF=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          API_URL="https://${IMAGE_REGISTRY}/api/v1/packages/${REGISTRY_OWNER}?type=container&limit=50"
+          PKG_NAME="${{ matrix.name }}"
+
+          curl -fsSL -H "Authorization: token ${REGISTRY_TOKEN}" "${API_URL}" \
+            | jq -r --arg name "${PKG_NAME}" --arg cutoff "${CUTOFF}" '
+                .[]
+                | select(.name == $name)
+                | select(.version != "latest" and .version != "testing" and .version != "stable")
+                | select(.created_at < $cutoff)
+                | .version
+              ' \
+            | while read -r VER; do
+                echo "Deleting old package version: ${PKG_NAME}:${VER}"
+                curl -fsSL -X DELETE -H "Authorization: token ${REGISTRY_TOKEN}" \
+                  "https://${IMAGE_REGISTRY}/api/v1/packages/${REGISTRY_OWNER}/container/${PKG_NAME}/${VER}" || true
+              done

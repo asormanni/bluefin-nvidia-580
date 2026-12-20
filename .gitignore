@@ -1,4 +1,5 @@
 cosign.key
+.local-keys
 _build_*
 output
 _build-*/**
