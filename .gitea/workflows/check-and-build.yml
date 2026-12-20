@@ -123,8 +123,11 @@ jobs:
           IMAGE_REMOTE="${IMAGE_REGISTRY}/${REGISTRY_OWNER}/${{ matrix.name }}"
           GIT_SHA="${GITHUB_SHA:0:7}"
 
+          podman --remote pull "${{ matrix.base_image }}:latest"
+
           podman --remote build \
-            --pull=newer \
+            --pull=always \
+            --no-cache \
             --file Containerfile \
             --build-arg "BASE_IMAGE=${{ matrix.base_image }}" \
             --build-arg "VARIANT_NAME=${{ matrix.variant_name }}" \
